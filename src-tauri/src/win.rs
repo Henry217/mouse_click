@@ -1,4 +1,4 @@
-//! Win32 API 的薄封装。
+//! Thin wrappers around the Win32 API.
 use crate::config::Button;
 use serde::Serialize;
 use std::{mem::size_of, ptr::null_mut};
@@ -31,9 +31,9 @@ pub fn set_cursor_pos(x: i32, y: i32) -> bool {
     unsafe { SetCursorPos(x, y) != 0 }
 }
 
-/// 发送一次按下或抬起；被系统拦截（如 UAC 安全桌面）时返回 false。
+/// Send one press or release. Returns false if Windows blocks it (e.g. the UAC secure desktop).
 pub fn mouse_button(button: Button, down: bool) -> bool {
-    // SendInput 注入的是物理按键，用户交换左右键时需要换回来
+    // SendInput injects physical buttons, so undo the swap if the user has swapped them
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
     let button = match button {
         Button::Left if swapped => Button::Right,
@@ -63,14 +63,14 @@ pub fn mouse_button(button: Button, down: bool) -> bool {
     unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) == 1 }
 }
 
-/// 指定坐标处是否是本程序的窗口。
+/// Whether the window at the given position belongs to this program.
 pub fn is_own_window_at(x: i32, y: i32) -> bool {
     unsafe {
         let hwnd = WindowFromPoint(POINT { x, y });
         if hwnd.is_null() {
             return false;
         }
-        // WebView2 子窗口属于另一个进程，必须取顶层窗口判断
+        // WebView2 child windows live in another process, so check the top-level window
         let mut pid = 0;
         GetWindowThreadProcessId(GetAncestor(hwnd, GA_ROOT), &mut pid);
         pid == GetCurrentProcessId()
@@ -81,7 +81,7 @@ pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow() as isize }
 }
 
-/// 窗口所属进程的 exe 文件名。
+/// Exe file name of the process that owns the window.
 pub fn window_exe(hwnd: isize) -> Option<String> {
     unsafe {
         let mut pid = 0;
@@ -111,7 +111,7 @@ pub struct WindowInfo {
     exe: String,
 }
 
-/// 列出有标题的可见窗口，每个程序只保留最靠前的一个。
+/// List visible windows that have a title, keeping only the topmost one per program.
 pub fn list_windows() -> Vec<WindowInfo> {
     unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
         let list = &mut *(param as *mut Vec<WindowInfo>);
@@ -145,7 +145,7 @@ pub fn is_admin() -> bool {
 
 pub const WAIT_PID_ARG: &str = "--wait-pid=";
 
-/// 弹出 UAC 并以管理员身份启动新实例；用户拒绝时返回 false。
+/// Show the UAC prompt and start a new elevated instance. Returns false if the user declines.
 pub fn relaunch_as_admin() -> bool {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let Ok(exe) = std::env::current_exe() else {
@@ -167,7 +167,7 @@ pub fn relaunch_as_admin() -> bool {
     result as isize > 32
 }
 
-/// 等待旧实例退出，否则新实例会被单实例检查拦下。
+/// Wait for the old instance to exit, or the single-instance check would stop this one.
 pub fn wait_for_previous_instance() {
     let pid = std::env::args().find_map(|a| a.strip_prefix(WAIT_PID_ARG)?.parse().ok());
     if let Some(pid) = pid {

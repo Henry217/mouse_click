@@ -2,7 +2,7 @@
 name = "mouseclick"
 version = "1.0.0"
 edition = "2021"
-description = "Windows 鼠标连点器"
+description = "Mouse auto-clicker for Windows"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

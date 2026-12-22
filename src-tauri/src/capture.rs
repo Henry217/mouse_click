@@ -1,4 +1,4 @@
-//! 通过低级鼠标钩子实现屏幕取点与点击录制。
+//! Point picking and click recording through a low-level mouse hook.
 use crate::{config::Button, win};
 use serde::Serialize;
 use std::{
@@ -21,9 +21,9 @@ use windows_sys::Win32::{
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
-    /// 取一个点，该次点击不会传给目标程序
+    /// Pick one point; the click is not passed on to the program under it
     Pick,
-    /// 持续录制，点击照常生效
+    /// Record continuously; clicks work as usual
     Record,
 }
 
@@ -32,7 +32,7 @@ pub struct Captured {
     pub x: i32,
     pub y: i32,
     pub button: Button,
-    /// 距录制开始的毫秒数
+    /// Milliseconds since the capture started
     pub t: u64,
 }
 
@@ -45,13 +45,13 @@ struct Hook {
     mode: Mode,
     start: Instant,
     queue: Vec<Captured>,
-    /// 取点：已吞掉按下，等待吞掉对应的抬起
+    /// Picking: the press was swallowed, now waiting to swallow the matching release
     swallow_up: bool,
     done: bool,
 }
 
 thread_local! {
-    // 低级钩子回调总在安装它的线程上执行，因此线程局部变量即可
+    // Low-level hook callbacks always run on the installing thread, so a thread local is enough
     static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
 }
 
@@ -68,7 +68,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 }
 
 impl Hook {
-    /// 返回是否吞掉该事件。
+    /// Returns whether to swallow the event.
     fn on_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
         if self.mode == Mode::Pick && self.swallow_up {
             if msg == WM_LBUTTONUP {
@@ -86,7 +86,7 @@ impl Hook {
             WM_XBUTTONDOWN => Button::X2,
             _ => return false,
         };
-        // 点在本程序上的操作（例如“取消”按钮）保持原样
+        // Leave clicks on our own window alone (e.g. the Cancel button)
         if self.done || win::is_own_window_at(info.pt.x, info.pt.y) {
             return false;
         }
@@ -104,7 +104,8 @@ impl Hook {
     }
 }
 
-/// 阻塞执行，直到取点完成、按下 Esc（仅取点）或 `stop` 置位。返回钩子是否安装成功。
+/// Block until a point is picked, Esc is pressed (picking only) or `stop` is set.
+/// Returns whether the hook was installed.
 pub fn run(mode: Mode, stop: Arc<AtomicBool>, mut on_event: impl FnMut(Event)) -> bool {
     HOOK.set(Some(Hook {
         mode,
@@ -131,7 +132,7 @@ pub fn run(mode: Mode, stop: Arc<AtomicBool>, mut on_event: impl FnMut(Event)) -
                 on_event(Event::Cursor(x, y));
             }
             let escaped = mode == Mode::Pick && GetAsyncKeyState(VK_ESCAPE as i32) < 0;
-            // busy：按下已被吞掉，要等抬起也吞掉后才能卸载钩子
+            // busy: the press was swallowed, so keep the hook until the release is swallowed too
             if done || (!busy && (escaped || stop.load(Relaxed))) {
                 break;
             }

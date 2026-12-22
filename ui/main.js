@@ -1,3 +1,5 @@
+import { setLanguage, t, translatePage } from './i18n.js';
+
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const win = window.__TAURI__.window.getCurrentWindow();
@@ -5,8 +7,7 @@ const win = window.__TAURI__.window.getCurrentWindow();
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-const BUTTONS = { left: '左键', right: '右键', middle: '中键', x1: '后退侧键', x2: '前进侧键' };
-const ACTIONS = { single: '单击', double: '双击', triple: '三击', hold: '长按' };
+const BUTTONS = ['left', 'right', 'middle', 'x1', 'x2'];
 const MAX_INTERVAL = 100 * 3600_000 - 1;
 const MAX_POINTS = 1000;
 
@@ -15,8 +16,10 @@ let phase = 'idle';
 let hotkeyErrors = {};
 let capturing = null; // null | 'pick' | 'record'
 let lastRecorded = null;
+let lastStatus = null;
+let isAdmin = false;
 
-// ---------- 工具 ----------
+// ---------- Helpers ----------
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -32,19 +35,24 @@ function icon(path, label, onclick, disabled = false) {
 
 let toastTimer;
 function toast(message) {
-  const t = $('#toast');
-  t.textContent = message;
-  t.hidden = false;
+  const box = $('#toast');
+  box.textContent = message;
+  box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 3200);
+  toastTimer = setTimeout(() => (box.hidden = true), 3200);
 }
 
-const call = (cmd, args) => invoke(cmd, args).catch((e) => toast(String(e)));
+/** The backend reports errors as codes, optionally followed by ": details". */
+function errorText(error) {
+  const [code, ...details] = String(error).split(': ');
+  return [t(`errors.${code}`), ...details].join(': ').replace(/^errors\./, '');
+}
+const call = (cmd, args) => invoke(cmd, args).catch((e) => toast(errorText(e)));
 
 function formatMs(ms) {
-  if (ms < 1000) return `${ms} 毫秒`;
-  if (ms < 60_000) return `${+(ms / 1000).toFixed(3)} 秒`;
-  return `${+(ms / 60_000).toFixed(2)} 分钟`;
+  if (ms < 1000) return t('timeMs', ms);
+  if (ms < 60_000) return t('timeS', +(ms / 1000).toFixed(3));
+  return t('timeMin', +(ms / 60_000).toFixed(2));
 }
 
 function formatElapsed(ms) {
@@ -55,7 +63,7 @@ function formatElapsed(ms) {
   return h ? `${h}:${rest}` : `${rest}.${Math.floor(ms / 100) % 10}`;
 }
 
-/** 解析整数并限制在输入框的 min/max 内；空值或非法值返回 null。 */
+/** Parse an integer and clamp it to the input's min/max. Empty or invalid input gives null. */
 function readInt(input) {
   if (input.value.trim() === '' || !Number.isFinite(+input.value)) return null;
   const min = input.min === '' ? -Infinity : +input.min;
@@ -63,7 +71,7 @@ function readInt(input) {
   return Math.min(max, Math.max(min, Math.round(+input.value)));
 }
 
-// ---------- 状态保存 ----------
+// ---------- Saving ----------
 
 let saveTimer;
 function save() {
@@ -79,7 +87,7 @@ function changed() {
   save();
 }
 
-// ---------- 数据绑定 ----------
+// ---------- Data binding ----------
 
 const getPath = (path) => path.split('.').reduce((o, k) => o[k], store);
 function setPath(path, value) {
@@ -106,7 +114,7 @@ function setupBindings() {
   }
 }
 
-/** 输入时即时生效，失焦时把显示值校正为实际值。 */
+/** Apply while typing; on blur, correct the displayed value to the one in effect. */
 function bindNumber(input, apply, onBlur) {
   input.oninput = () => {
     const v = readInt(input);
@@ -120,12 +128,14 @@ function setInput(input, value) {
   if (document.activeElement !== input) input.value = value;
 }
 
-// ---------- 渲染 ----------
+// ---------- Rendering ----------
 
 const INTERVAL_UNITS = { h: [3600_000, 100], m: [60_000, 60], s: [1000, 60], ms: [1, 1000] };
 
 function render() {
   const { config, settings } = store;
+  setLanguage(settings.language);
+  translatePage();
 
   for (const node of $$('[data-bind]')) {
     const value = getPath(node.dataset.bind);
@@ -140,33 +150,45 @@ function render() {
   }
 
   for (const key of $$('.key')) key.setAttribute('aria-checked', key.dataset.button === config.button);
-  $('#button-name').textContent = `${BUTTONS[config.button]} · ${ACTIONS[config.action]}`;
+  $('#button-name').textContent = `${t(`buttons.${config.button}`)} · ${t(`actions.${config.action}`)}`;
 
   for (const input of $$('[data-part]')) {
     const [unit, mod] = INTERVAL_UNITS[input.dataset.part];
     setInput(input, Math.floor(config.intervalMs / unit) % mod);
   }
-  for (const b of $$('#presets button')) b.classList.toggle('on', +b.dataset.ms === config.intervalMs);
+  for (const b of $$('#presets button')) {
+    b.textContent = formatMs(+b.dataset.ms);
+    b.classList.toggle('on', +b.dataset.ms === config.intervalMs);
+  }
   const rate = 1000 / config.intervalMs;
-  $('#rate').textContent = rate >= 1 ? `约每秒 ${+rate.toFixed(1)} 次` : `每 ${formatMs(config.intervalMs)}一次`;
+  $('#rate').textContent = rate >= 1 ? t('perSecond', +rate.toFixed(1)) : t('every', formatMs(config.intervalMs));
 
   const byRound = config.position === 'points';
-  $('#count-label').textContent = byRound ? '循环多少轮后停止' : '执行多少次后停止';
-  $('#count-unit').textContent = byRound ? '轮' : '次';
+  $('#count-label').textContent = t(byRound ? 'stopAfterRounds' : 'stopAfterClicks');
+  $('#count-unit').textContent = t(byRound ? 'rounds' : 'times');
 
   const theme = settings.theme === 'system' ? (darkQuery.matches ? 'dark' : 'light') : settings.theme;
   document.documentElement.dataset.theme = theme;
   $('#go-key').textContent = prettyHotkey(settings.hotkeyToggle);
 
+  // The first option is static; the rest are app names
+  const anyApp = $('#target').options[0];
+  if (anyApp) anyApp.text = t('noLimit');
+  $('#admin').hidden = isAdmin;
+  $('#admin-label').textContent = t(isAdmin ? 'isAdmin' : 'notAdmin');
+  if (!isAdmin) $('#admin-label').append(el('small', { textContent: t('notAdminHint') }));
+
   renderHotkeys();
   renderPoints();
   renderProfiles();
+  renderPhase();
+  if (lastStatus) onStatus(lastStatus);
 }
 
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 darkQuery.onchange = () => render();
 
-// ---------- 间隔 ----------
+// ---------- Interval ----------
 
 function setupInterval() {
   const inputs = $$('[data-part]');
@@ -179,19 +201,19 @@ function setupInterval() {
   for (const b of $$('#presets button')) b.onclick = () => setPath('config.intervalMs', +b.dataset.ms);
 }
 
-// ---------- 点位 ----------
+// ---------- Points ----------
 
 function renderPoints() {
   const box = $('#points');
   const { points } = store.config;
-  $('#point-count').textContent = points.length ? `${points.length} 个，按顺序循环点击` : '';
+  $('#point-count').textContent = points.length ? t('pointCount', points.length) : '';
   $('#clear-points').hidden = !points.length;
-  // 正在编辑某一行时不重建，否则输入框会失去焦点
+  // Do not rebuild while a row is being edited, or its input would lose focus
   if (box.contains(document.activeElement) && box.children.length === points.length) return;
 
   if (!points.length) {
     const key = prettyHotkey(store.settings.hotkeyPoint);
-    box.replaceChildren(el('p', { className: 'empty', textContent: `还没有点位。用“屏幕取点”点选位置${key ? `，或把光标移到目标处按 ${key}` : ''}。` }));
+    box.replaceChildren(el('p', { className: 'empty', textContent: t('noPoints', key) }));
     return;
   }
   box.replaceChildren(...points.map(pointRow));
@@ -200,7 +222,7 @@ function renderPoints() {
 function pointRow(point, i) {
   const { points } = store.config;
   const number = (key, label, props, prefix, suffix) => {
-    const input = el('input', { type: 'number', value: point[key] ?? '', ariaLabel: `点位 ${i + 1} ${label}`, ...props });
+    const input = el('input', { type: 'number', value: point[key] ?? '', ariaLabel: t('pointField', i + 1, t(label)), ...props });
     input.oninput = () => {
       const v = readInt(input);
       if (v === null && key !== 'delayMs') return;
@@ -215,8 +237,8 @@ function pointRow(point, i) {
     return wrap;
   };
 
-  const button = el('select', { ariaLabel: `点位 ${i + 1} 按键` },
-    new Option('默认按键', ''), ...Object.entries(BUTTONS).map(([v, t]) => new Option(t, v)));
+  const button = el('select', { ariaLabel: t('pointField', i + 1, t('button')) },
+    new Option(t('defaultButton'), ''), ...BUTTONS.map((v) => new Option(t(`buttons.${v}`), v)));
   button.value = point.button ?? '';
   button.onchange = () => { point.button = button.value || null; save(); };
 
@@ -225,20 +247,20 @@ function pointRow(point, i) {
   const coord = { min: -100000, max: 100000 };
   return el('div', { className: 'point' },
     el('span', { textContent: i + 1 }),
-    number('x', 'X 坐标', coord, 'X'),
-    number('y', 'Y 坐标', coord, 'Y'),
+    number('x', 'x', coord, 'X'),
+    number('y', 'y', coord, 'Y'),
     button,
-    number('delayMs', '点击后等待', { min: 1, max: MAX_INTERVAL, placeholder: '默认间隔', title: '点击后等待多久再点下一个，留空使用全局间隔' }, '', '毫秒'),
+    number('delayMs', 'wait', { min: 1, max: MAX_INTERVAL, placeholder: t('defaultWait'), title: t('waitHint') }, '', t('ms')),
     el('div', { className: 'icons' },
-      icon('M2 7.5l4-4 4 4', '上移', edit(() => swap(i, i - 1)), i === 0),
-      icon('M2 4.5l4 4 4-4', '下移', edit(() => swap(i, i + 1)), i === points.length - 1),
-      icon('M2.5 2.5l7 7M9.5 2.5l-7 7', '删除', edit(() => points.splice(i, 1)))));
+      icon('M2 7.5l4-4 4 4', t('up'), edit(() => swap(i, i - 1)), i === 0),
+      icon('M2 4.5l4 4 4-4', t('down'), edit(() => swap(i, i + 1)), i === points.length - 1),
+      icon('M2.5 2.5l7 7M9.5 2.5l-7 7', t('remove'), edit(() => points.splice(i, 1)))));
 }
 
 function addPoint(point) {
   const { config } = store;
   if (config.points.length >= MAX_POINTS) {
-    toast(`最多 ${MAX_POINTS} 个点位`);
+    toast(t('maxPoints', MAX_POINTS));
     return null;
   }
   const added = { x: point.x, y: point.y, button: point.button ?? null, delayMs: null };
@@ -254,7 +276,7 @@ function setupPoints() {
   $('#capture-stop').onclick = () => call('stop_capture');
   $('#clear-points').onclick = () => {
     const removed = store.config.points;
-    if (removed.length > 1 && !armed($('#clear-points'), '再点一次清空')) return;
+    if (removed.length > 1 && !armed($('#clear-points'), t('confirmClear'))) return;
     store.config.points = [];
     changed();
   };
@@ -264,25 +286,25 @@ function setupPoints() {
     lastRecorded = null;
     showTab('position');
     const key = prettyHotkey(store.settings.hotkeyRecord);
-    $('#capture-stop').textContent = payload === 'pick' ? '取消' : `停止录制${key ? ` ${key}` : ''}`;
-    $('#capture-text').textContent = payload === 'pick' ? '点击屏幕任意位置取点，Esc 取消' : '录制中，已记录 0 次点击';
+    $('#capture-stop').textContent = payload === 'pick' ? t('cancel') : t('stopRecording', key);
+    $('#capture-text').textContent = payload === 'pick' ? t('picking') : t('recording', 0);
     $('#capture').hidden = false;
     renderPhase();
   });
   listen('capture-cursor', ({ payload: [x, y] }) => {
-    $('#capture-text').textContent = `点击屏幕任意位置取点，Esc 取消　X ${x}  Y ${y}`;
+    $('#capture-text').textContent = `${t('picking')}  X ${x}  Y ${y}`;
   });
   listen('capture-click', ({ payload }) => {
     if (capturing !== 'record') {
       addPoint({ x: payload.x, y: payload.y });
       return;
     }
-    // 两次点击的时间差即为前一个点位的等待时间
+    // The gap between two clicks is how long to wait after the earlier one
     if (lastRecorded) lastRecorded.point.delayMs = Math.max(1, payload.t - lastRecorded.t);
     const point = addPoint(payload);
     if (!point) return call('stop_capture');
     lastRecorded = { point, t: payload.t, count: (lastRecorded?.count ?? 0) + 1 };
-    $('#capture-text').textContent = `录制中，已记录 ${lastRecorded.count} 次点击`;
+    $('#capture-text').textContent = t('recording', lastRecorded.count);
   });
   listen('capture-end', () => {
     capturing = null;
@@ -292,11 +314,11 @@ function setupPoints() {
   });
   listen('point-hotkey', ({ payload: [x, y] }) => {
     if (phase !== 'idle' || capturing) return;
-    if (addPoint({ x, y })) toast(`已添加点位 ${x}, ${y}`);
+    if (addPoint({ x, y })) toast(t('pointAdded', x, y));
   });
 }
 
-/** 两步确认：第一次点击改变按钮文字，2.5 秒内再点才返回 true。 */
+/** Two-step confirmation: the first click changes the label; returns true if clicked again within 2.5 s. */
 function armed(button, text) {
   if (button.dataset.armed) return true;
   const original = button.textContent;
@@ -309,7 +331,7 @@ function armed(button, text) {
   return false;
 }
 
-// ---------- 目标程序 ----------
+// ---------- Target app ----------
 
 function setupTarget() {
   const select = $('#target');
@@ -317,8 +339,8 @@ function setupTarget() {
     const current = store.config.targetExe;
     const windows = (await call('list_windows')) ?? [];
     const options = windows.map((w) => new Option(`${w.exe} · ${w.title.slice(0, 40)}`, w.exe));
-    if (current && !windows.some((w) => w.exe === current)) options.unshift(new Option(`${current}（未运行）`, current));
-    select.replaceChildren(new Option('不限制', ''), ...options);
+    if (current && !windows.some((w) => w.exe === current)) options.unshift(new Option(t('notRunning', current), current));
+    select.replaceChildren(new Option(t('noLimit'), ''), ...options);
     select.value = store.config.targetExe;
   };
   select.onchange = () => setPath('config.targetExe', select.value);
@@ -326,33 +348,42 @@ function setupTarget() {
 }
 let refreshTargets;
 
-// ---------- 方案 ----------
+// ---------- Profiles ----------
 
 function describe(c) {
-  const where = c.position === 'points' ? `${c.points.length} 个点位` : '跟随光标';
-  const stop = { never: '不自动停止', count: `${c.stopCount} ${c.position === 'points' ? '轮' : '次'}后停止`, time: `${c.stopSeconds} 秒后停止` }[c.stop];
-  return `${BUTTONS[c.button]}${ACTIONS[c.action]}，间隔 ${formatMs(c.intervalMs)}，${where}，${stop}`;
+  const byRound = c.position === 'points';
+  const stop = {
+    never: () => t('descNever'),
+    count: () => t(byRound ? 'descRounds' : 'descCount', c.stopCount),
+    time: () => t('descTime', c.stopSeconds),
+  }[c.stop]();
+  return [
+    `${t(`buttons.${c.button}`)} · ${t(`actions.${c.action}`)}`,
+    t('descInterval', formatMs(c.intervalMs)),
+    byRound ? t('descPoints', c.points.length) : t('descCursor'),
+    stop,
+  ].join(t('comma'));
 }
 
 function renderProfiles() {
   const box = $('#profiles');
   if (!store.profiles.length) {
-    box.replaceChildren(el('p', { className: 'empty', textContent: '还没有方案。调好点击和位置后，在上方命名保存。' }));
+    box.replaceChildren(el('p', { className: 'empty', textContent: t('noProfiles') }));
     return;
   }
   box.replaceChildren(...store.profiles.map((p, i) => {
-    const del = el('button', { className: 'btn quiet', textContent: '删除' });
+    const del = el('button', { className: 'btn quiet', textContent: t('delete') });
     del.onclick = () => {
-      if (!armed(del, '确认删除')) return;
+      if (!armed(del, t('confirmDelete'))) return;
       store.profiles.splice(i, 1);
       changed();
     };
-    const load = el('button', { className: 'btn', textContent: '载入', ariaLabel: `载入 ${p.name}` });
+    const load = el('button', { className: 'btn', textContent: t('load'), ariaLabel: t('loadNamed', p.name) });
     load.onclick = () => {
       store.config = structuredClone(p.config);
       changed();
       refreshTargets();
-      toast(`已载入“${p.name}”`);
+      toast(t('profileLoaded', p.name));
     };
     return el('div', { className: 'profile' },
       el('div', {}, el('strong', { textContent: p.name }), el('small', { textContent: describe(p.config), title: describe(p.config) })),
@@ -364,27 +395,27 @@ function setupProfiles() {
   $('#profile-form').onsubmit = (e) => {
     e.preventDefault();
     const name = $('#profile-name').value.trim();
-    if (!name) return toast('请先填写方案名称');
+    if (!name) return toast(t('nameRequired'));
     const profile = { name, config: structuredClone(store.config) };
     const i = store.profiles.findIndex((p) => p.name === name);
     if (i >= 0) store.profiles[i] = profile;
     else store.profiles.push(profile);
     $('#profile-name').value = '';
     changed();
-    toast(i >= 0 ? `已更新“${name}”` : `已保存“${name}”`);
+    toast(t(i >= 0 ? 'profileUpdated' : 'profileSaved', name));
   };
 }
 
-// ---------- 热键 ----------
+// ---------- Hotkeys ----------
 
 const KEY_NAMES = {
   Control: 'Ctrl', Super: 'Win', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
-  Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: '空格',
+  Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
 };
 const prettyHotkey = (keys) =>
   keys.split('+').filter(Boolean)
-    .map((k) => KEY_NAMES[k] ?? k.replace(/^(Key|Digit)(?=.$)/, '').replace(/^Numpad/, '小键盘 '))
+    .map((k) => (k === 'Space' ? t('space') : KEY_NAMES[k]) ?? k.replace(/^(Key|Digit)(?=.$)/, '').replace(/^Numpad/, t('numpad')))
     .join(' + ');
 
 let listening = null;
@@ -395,10 +426,10 @@ function renderHotkeys() {
     const active = listening === id;
     b.classList.toggle('listening', active);
     b.classList.toggle('error', !active && !!hotkeyErrors[id]);
-    b.textContent = active ? '请按键…' : prettyHotkey(store.settings[id]) || '未设置';
+    b.textContent = active ? t('pressKey') : prettyHotkey(store.settings[id]) || t('notSet');
     const label = b.previousElementSibling;
     $('.err', label)?.remove();
-    if (!active && hotkeyErrors[id]) label.append(el('small', { className: 'err', textContent: hotkeyErrors[id] }));
+    if (!active && hotkeyErrors[id]) label.append(el('small', { className: 'err', textContent: errorText(hotkeyErrors[id]) }));
   }
 }
 
@@ -430,47 +461,40 @@ function setupHotkeys() {
     const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
     if (!mods.length && e.code === 'Escape') return finishListening();
     if (!mods.length && e.code === 'Backspace') return finishListening('');
-    // 单独的字母、数字等会让用户无法正常打字
+    // A bare letter or digit as a global hotkey would make normal typing impossible
     const typing = /^(Key|Digit|Numpad|Arrow|Space|Enter|Tab|Backspace|Delete|Backquote|Minus|Equal|Bracket|Backslash|Semicolon|Quote|Comma|Period|Slash)/.test(e.code);
-    if (typing && !mods.some((m) => m !== 'Shift')) return toast('这个按键需要搭配 Ctrl、Alt 或 Win 使用');
+    if (typing && !mods.some((m) => m !== 'Shift')) return toast(t('needsModifier'));
     finishListening([...mods, e.code].join('+'));
   }, true);
 }
 
-// ---------- 运行状态 ----------
-
-const PHASE_TEXT = {
-  running: '点击中',
-  pausedSelf: '已暂停：目标在本窗口上',
-  pausedTarget: '已暂停：等待目标程序',
-  pausedBlocked: '已暂停：输入被系统拦截',
-};
-const END_TEXT = { user: '已停止', count: '已完成设定次数', time: '已到设定时长', failsafe: '左上角急停已触发' };
+// ---------- Run status ----------
 
 function renderPhase() {
   document.body.dataset.phase = phase;
-  $('#go-text').textContent = phase === 'idle' ? '开始点击' : '停止';
+  $('#go-text').textContent = t(phase === 'idle' ? 'start' : 'stop');
   const locked = phase !== 'idle' || capturing !== null;
   for (const s of $$('.lockable')) s.inert = locked;
   $('#mouse').inert = locked;
 }
 
 function onStatus(s) {
+  lastStatus = s;
   if (s.phase !== phase) {
     phase = s.phase;
     renderPhase();
   }
   $('#status-text').textContent =
-    phase === 'idle' ? END_TEXT[s.reason] ?? '就绪'
-    : phase === 'countdown' ? `${(s.countdownMs / 1000).toFixed(1)} 秒后开始`
-    : PHASE_TEXT[phase];
+    phase === 'idle' ? (s.reason ? t(`ends.${s.reason}`) : t('ready'))
+    : phase === 'countdown' ? t('startsIn', (s.countdownMs / 1000).toFixed(1))
+    : t(`phases.${phase}`);
   $('#cps').textContent = s.cps >= 100 ? Math.round(s.cps) : +s.cps.toFixed(s.cps < 1 ? 2 : 1);
-  $('#cps-label').textContent = phase === 'idle' && s.clicks ? '平均次/秒' : '次/秒';
-  $('#clicks').textContent = s.clicks.toLocaleString('zh-CN');
+  $('#cps-label').textContent = t(phase === 'idle' && s.clicks ? 'avgCps' : 'cps');
+  $('#clicks').textContent = s.clicks.toLocaleString(document.documentElement.lang);
   $('#elapsed').textContent = formatElapsed(s.elapsedMs);
 }
 
-// ---------- 导航与启动 ----------
+// ---------- Navigation and startup ----------
 
 function showTab(name) {
   for (const b of $$('[data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === name);
@@ -482,6 +506,8 @@ async function main() {
   const data = await invoke('init');
   store = data.store;
   hotkeyErrors = data.hotkeyErrors;
+  isAdmin = data.isAdmin;
+  lastStatus = data.status;
 
   setupBindings();
   setupInterval();
@@ -505,19 +531,15 @@ async function main() {
   $('#win-min').onclick = () => win.minimize();
   $('#win-close').onclick = async () => { await flush(); win.close(); };
   $('#admin').onclick = async () => { await flush(); call('restart_as_admin'); };
-  $('#admin').hidden = data.isAdmin;
-  $('#admin-label').textContent = data.isAdmin ? '正以管理员身份运行' : '以普通权限运行';
-  if (!data.isAdmin) $('#admin-label').append(el('small', { textContent: '目标程序以管理员身份运行时，需要同样的权限才能点击它' }));
   addEventListener('contextmenu', (e) => { if (!e.target.matches('input')) e.preventDefault(); });
 
   await listen('status', ({ payload }) => onStatus(payload));
-  await listen('notice', ({ payload }) => toast(payload));
+  await listen('notice', ({ payload }) => toast(errorText(payload)));
 
+  phase = data.status.phase;
   showTab('click');
   render();
-  renderPhase();
-  onStatus(data.status);
-  if (hotkeyErrors.hotkeyToggle) toast(`热键 ${prettyHotkey(store.settings.hotkeyToggle)} ${hotkeyErrors.hotkeyToggle}，可在“设置”中更换`);
+  if (hotkeyErrors.hotkeyToggle) toast(t('hotkeyProblem', prettyHotkey(store.settings.hotkeyToggle), errorText(hotkeyErrors.hotkeyToggle)));
 }
 
-main().catch((e) => toast(`启动失败：${e}`));
+main().catch((e) => toast(t('startupFailed', e)));

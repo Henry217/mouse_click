@@ -1,4 +1,4 @@
-//! 点击引擎：每次启动对应一个 `Run`，在独立线程中执行。
+//! Click engine: each start creates one `Run`, executed on its own thread.
 use crate::{
     config::{Action, Button, Config, Position, StopMode},
     win,
@@ -20,11 +20,11 @@ pub enum Phase {
     Idle,
     Countdown,
     Running,
-    /// 目标位置是本程序窗口
+    /// The click position is over this program's window
     PausedSelf,
-    /// 限定的程序不在前台
+    /// The target program is not in the foreground
     PausedTarget,
-    /// 系统拒绝了模拟输入
+    /// Windows rejected the simulated input
     PausedBlocked,
 }
 
@@ -69,7 +69,7 @@ pub struct Run {
     stop: AtomicBool,
     clicks: AtomicU64,
     phase: AtomicU8,
-    /// 倒计时结束、正式开始点击的时刻
+    /// When the countdown ends and clicking begins
     begin: Instant,
     end: Mutex<Option<(Instant, EndReason)>>,
 }
@@ -113,7 +113,7 @@ impl Run {
         }
     }
 
-    /// 阻塞执行直到结束。
+    /// Block until the run ends.
     pub fn execute(&self) {
         let reason = self.main_loop();
         *self.end.lock().unwrap() = Some((Instant::now(), reason));
@@ -136,7 +136,8 @@ impl Run {
         None
     }
 
-    /// 等到指定时刻。长等待用 sleep 分段以便及时响应停止，最后约 1ms 自旋保证精度。
+    /// Wait until the given time. Sleeps in short slices so a stop request is noticed quickly,
+    /// then spins for the last ~1 ms for precision.
     fn wait_until(&self, target: Instant) -> Result<(), EndReason> {
         loop {
             if let Some(reason) = self.interrupted() {
@@ -169,7 +170,7 @@ impl Run {
         let mut next = Instant::now();
         let mut index = 0;
         let mut rounds = 0u64;
-        // 缓存 (前台窗口, 是否匹配)，避免每次点击都查询进程名
+        // Cached (foreground window, matches) to avoid looking up the process name on every click
         let mut target_cache = (0isize, false);
 
         loop {
@@ -216,7 +217,7 @@ impl Run {
 
             let delay = point.and_then(|p| p.delay_ms).unwrap_or(cfg.interval_ms);
             next += jitter_delay(delay, cfg.jitter_ms);
-            // 落后太多（长按、系统卡顿）时放弃追赶，避免突发连击
+            // When far behind (long hold, system stall), do not catch up with a burst of clicks
             let now = Instant::now();
             if now > next + Duration::from_millis(5) {
                 next = now;
@@ -238,7 +239,7 @@ impl Run {
         cache.1
     }
 
-    /// 执行一次动作；输入被系统拦截时返回 false。
+    /// Perform the action once. Returns false if Windows blocks the input.
     fn perform(&self, button: Button, target: Option<(i32, i32)>) -> bool {
         let origin = win::cursor_pos();
         if let Some((x, y)) = target {
@@ -256,7 +257,7 @@ impl Run {
                 return false;
             }
             if self.cfg.action == Action::Hold {
-                // 被中断也要继续往下抬起按键，主循环随后会处理停止
+                // Even if interrupted, carry on and release the button; the main loop handles the stop
                 let _ = self.wait_until(Instant::now() + Duration::from_millis(self.cfg.hold_ms));
             }
             win::mouse_button(button, false);
@@ -275,7 +276,7 @@ fn jitter_delay(base: u64, jitter: u64) -> Duration {
     Duration::from_micros(fastrand::u64(low * 1000..=high * 1000))
 }
 
-/// 在半径 `radius` 的圆内均匀取点。
+/// Pick a uniformly distributed point within a circle of the given `radius`.
 fn jitter_point(x: i32, y: i32, radius: u32) -> (i32, i32) {
     if radius == 0 {
         return (x, y);

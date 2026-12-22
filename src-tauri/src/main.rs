@@ -6,7 +6,7 @@ mod engine;
 mod win;
 
 use capture::Mode;
-use config::{Position, Settings, Store, Trigger};
+use config::{Language, Position, Settings, Store, Trigger};
 use engine::{EndReason, Phase, Run, Status};
 use serde::Serialize;
 use std::{
@@ -31,12 +31,19 @@ struct AppState {
     store: Mutex<Store>,
     run: Mutex<Option<Arc<Run>>>,
     capture: Mutex<Option<(Mode, Arc<AtomicBool>)>>,
-    toggle_item: MenuItem<tauri::Wry>,
+    tray: TrayItems,
 }
 
-type HotkeyErrors = HashMap<&'static str, String>;
+struct TrayItems {
+    show: MenuItem<tauri::Wry>,
+    toggle: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
 
-// ---------- 点击控制 ----------
+/// Hotkey id -> error code. The UI translates error codes (see `errors` in ui/i18n.js).
+type HotkeyErrors = HashMap<&'static str, &'static str>;
+
+// ---------- Clicking ----------
 
 fn is_running(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
@@ -51,10 +58,10 @@ fn start_clicking(app: &AppHandle) -> Result<(), String> {
         (store.config.clone(), store.settings.clone())
     };
     if cfg.position == Position::Points && cfg.points.is_empty() {
-        return Err("点位列表是空的，请先添加至少一个点位".into());
+        return Err("noPoints".into());
     }
     if state.capture.lock().unwrap().is_some() {
-        return Err("正在取点或录制，请先结束".into());
+        return Err("captureActive".into());
     }
 
     let run = {
@@ -72,13 +79,13 @@ fn start_clicking(app: &AppHandle) -> Result<(), String> {
     if settings.sound {
         win::beep(880, 70);
     }
-    let _ = state.toggle_item.set_text("停止点击");
+    update_tray(app);
     let app = app.clone();
     thread::spawn(move || report(&app, &run, settings.sound));
     Ok(())
 }
 
-/// 定时向界面推送状态，直到该次运行结束。
+/// Push status to the UI periodically until this run ends.
 fn report(app: &AppHandle, run: &Run, sound: bool) {
     let window = (run.interval() * 5).max(Duration::from_secs(1));
     let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
@@ -90,7 +97,7 @@ fn report(app: &AppHandle, run: &Run, sound: bool) {
             if sound {
                 win::beep(if status.reason == Some(EndReason::User) { 523 } else { 660 }, 90);
             }
-            let _ = app.state::<AppState>().toggle_item.set_text("开始点击");
+            update_tray(app);
             let _ = app.emit("status", status);
             return;
         }
@@ -104,7 +111,7 @@ fn report(app: &AppHandle, run: &Run, sound: bool) {
             status.cps = (status.clicks - samples[0].1) as f64 / span;
         }
         let _ = app.emit("status", status);
-        // 细分等待，结束时能立刻反馈
+        // Wait in small slices so the end of the run shows up at once
         for _ in 0..10 {
             if run.finished() {
                 break;
@@ -134,18 +141,18 @@ fn toggle_clicking(app: &AppHandle) {
     }
 }
 
-// ---------- 取点与录制 ----------
+// ---------- Picking and recording ----------
 
 fn begin_capture(app: &AppHandle, mode: Mode) -> Result<(), String> {
     if is_running(app) {
-        return Err("点击进行中，请先停止".into());
+        return Err("clickingActive".into());
     }
     let stop = Arc::new(AtomicBool::new(false));
     {
         let state = app.state::<AppState>();
         let mut slot = state.capture.lock().unwrap();
         if slot.is_some() {
-            return Err("正在取点或录制，请先结束".into());
+            return Err("captureActive".into());
         }
         *slot = Some((mode, stop.clone()));
     }
@@ -161,7 +168,7 @@ fn begin_capture(app: &AppHandle, mode: Mode) -> Result<(), String> {
         *app.state::<AppState>().capture.lock().unwrap() = None;
         let _ = app.emit("capture-end", mode);
         if !ok {
-            let _ = app.emit("notice", "无法安装鼠标钩子，取点失败");
+            let _ = app.emit("notice", "hookFailed");
         }
     });
     Ok(())
@@ -182,7 +189,7 @@ fn toggle_record(app: &AppHandle) {
     }
 }
 
-// ---------- 热键 ----------
+// ---------- Hotkeys ----------
 
 fn register_hotkeys(app: &AppHandle, settings: &Settings) -> HotkeyErrors {
     let shortcuts = app.global_shortcut();
@@ -199,11 +206,11 @@ fn register_hotkeys(app: &AppHandle, settings: &Settings) -> HotkeyErrors {
             continue;
         }
         let Ok(shortcut) = keys.parse::<Shortcut>() else {
-            errors.insert(id, "不支持这个按键".into());
+            errors.insert(id, "hotkeyUnsupported");
             continue;
         };
         if used.contains(&shortcut) {
-            errors.insert(id, "与其他热键重复".into());
+            errors.insert(id, "hotkeyDuplicate");
             continue;
         }
         used.push(shortcut);
@@ -211,7 +218,7 @@ fn register_hotkeys(app: &AppHandle, settings: &Settings) -> HotkeyErrors {
             on_hotkey(app, id, event.state == ShortcutState::Pressed)
         });
         if result.is_err() {
-            errors.insert(id, "已被其他程序占用，请换一个".into());
+            errors.insert(id, "hotkeyTaken");
         }
     }
     errors
@@ -231,7 +238,7 @@ fn on_hotkey(app: &AppHandle, id: &str, pressed: bool) {
     }
 }
 
-// ---------- 前端命令 ----------
+// ---------- Frontend commands ----------
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -251,10 +258,17 @@ fn init(app: AppHandle, state: State<AppState>) -> InitData {
 }
 
 #[tauri::command]
-fn save_store(state: State<AppState>, store: Store) -> Result<(), String> {
-    let mut current = state.store.lock().unwrap();
-    *current = store;
-    current.save(&state.path).map_err(|e| format!("保存配置失败：{e}"))
+fn save_store(app: AppHandle, state: State<AppState>, store: Store) -> Result<(), String> {
+    let (result, language_changed) = {
+        let mut current = state.store.lock().unwrap();
+        let changed = current.settings.language != store.settings.language;
+        *current = store;
+        (current.save(&state.path), changed)
+    };
+    if language_changed {
+        update_tray(&app);
+    }
+    result.map_err(|e| format!("saveFailed: {e}"))
 }
 
 #[tauri::command]
@@ -263,7 +277,7 @@ fn apply_hotkeys(app: AppHandle, state: State<AppState>) -> HotkeyErrors {
     register_hotkeys(&app, &settings)
 }
 
-/// 录入新热键期间暂停全局热键，否则按键会被系统截走。
+/// Suspend global hotkeys while a new one is being entered, or the system would swallow the key.
 #[tauri::command]
 fn suspend_hotkeys(app: AppHandle) {
     let _ = app.global_shortcut().unregister_all();
@@ -305,11 +319,24 @@ fn restart_as_admin(app: AppHandle) -> Result<(), String> {
         app.exit(0);
         Ok(())
     } else {
-        Err("未获得管理员授权".into())
+        Err("adminDenied".into())
     }
 }
 
-// ---------- 启动 ----------
+// ---------- Startup ----------
+
+/// Sync the tray menu text with the current language and run state.
+fn update_tray(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let language = state.store.lock().unwrap().settings.language;
+    let (show, start, stop, quit) = match language {
+        Language::En => ("Show window", "Start clicking", "Stop clicking", "Quit"),
+        Language::Zh => ("显示主窗口", "开始点击", "停止点击", "退出"),
+    };
+    let _ = state.tray.show.set_text(show);
+    let _ = state.tray.toggle.set_text(if is_running(app) { stop } else { start });
+    let _ = state.tray.quit.set_text(quit);
+}
 
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -320,15 +347,15 @@ fn show_main(app: &AppHandle) {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "开始点击", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&show, &toggle, &separator, &quit])?;
 
     TrayIconBuilder::new()
-        .icon(app.default_window_icon().expect("缺少应用图标").clone())
-        .tooltip("鼠标连点器")
+        .icon(app.default_window_icon().expect("missing app icon").clone())
+        .tooltip("MouseClick")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -357,8 +384,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         store: Mutex::new(store),
         run: Mutex::new(None),
         capture: Mutex::new(None),
-        toggle_item: toggle,
+        tray: TrayItems { show, toggle, quit },
     });
+    update_tray(app.handle());
     if let Some(window) = app.get_webview_window("main") {
         window.set_always_on_top(on_top)?;
         window.show()?;
@@ -398,10 +426,10 @@ fn main() {
             restart_as_admin,
         ])
         .build(tauri::generate_context!())
-        .expect("启动失败")
+        .expect("failed to start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // 等引擎线程抬起可能仍按住的鼠标键
+                // Give the engine thread time to release a button it may still be holding
                 stop_clicking(app);
                 for _ in 0..50 {
                     if !is_running(app) {

@@ -1,4 +1,4 @@
-//! 持久化的数据模型：当前配置、应用设置、已保存方案。
+//! Persistent data model: current config, app settings and saved profiles.
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
@@ -43,15 +43,22 @@ pub enum Trigger {
     Hold,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Language {
+    En,
+    Zh,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Point {
     pub x: i32,
     pub y: i32,
-    /// 为空时使用全局按键
+    /// Falls back to the global button when unset
     #[serde(default)]
     pub button: Option<Button>,
-    /// 点击后等待的毫秒数，为空时使用全局间隔
+    /// Milliseconds to wait after the click; falls back to the global interval when unset
     #[serde(default)]
     pub delay_ms: Option<u64>,
 }
@@ -72,7 +79,7 @@ pub struct Config {
     pub stop: StopMode,
     pub stop_count: u64,
     pub stop_seconds: u64,
-    /// 非空时，仅当该程序（exe 文件名）位于前台才点击
+    /// When non-empty, only click while this program (exe file name) is in the foreground
     pub target_exe: String,
 }
 
@@ -109,6 +116,7 @@ pub struct Settings {
     pub sound: bool,
     pub failsafe: bool,
     pub theme: String,
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -123,6 +131,7 @@ impl Default for Settings {
             sound: true,
             failsafe: true,
             theme: "system".into(),
+            language: Language::En,
         }
     }
 }
@@ -147,7 +156,7 @@ impl Store {
             return Self::default();
         };
         serde_json::from_str(&text).unwrap_or_else(|_| {
-            // 文件损坏时保留一份备份，避免方案被默认值静默覆盖
+            // Keep a backup of a corrupt file so defaults do not silently overwrite profiles
             let _ = fs::copy(path, path.with_extension("json.bak"));
             Self::default()
         })

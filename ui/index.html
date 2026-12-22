@@ -1,98 +1,98 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>鼠标连点器</title>
+  <title>MouseClick</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="main.js"></script>
 </head>
 <body data-phase="idle">
   <header class="titlebar" data-tauri-drag-region>
-    <span class="brand" data-tauri-drag-region>鼠标连点器</span>
+    <span class="brand" data-tauri-drag-region data-i18n="appName">MouseClick</span>
     <nav class="tabs" role="tablist">
-      <button role="tab" data-tab="click">点击</button>
-      <button role="tab" data-tab="position">位置</button>
-      <button role="tab" data-tab="profiles">方案</button>
-      <button role="tab" data-tab="settings">设置</button>
+      <button role="tab" data-tab="click" data-i18n="tabClick">Click</button>
+      <button role="tab" data-tab="position" data-i18n="tabPosition">Position</button>
+      <button role="tab" data-tab="profiles" data-i18n="tabProfiles">Profiles</button>
+      <button role="tab" data-tab="settings" data-i18n="tabSettings">Settings</button>
     </nav>
     <div class="winctl">
-      <button id="win-min" aria-label="最小化"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
-      <button id="win-close" aria-label="关闭"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+      <button id="win-min" data-i18n-aria-label="minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+      <button id="win-close" data-i18n-aria-label="close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
     </div>
   </header>
 
   <main>
     <aside class="console">
-      <p class="status" role="status"><i></i><span id="status-text">就绪</span></p>
+      <p class="status" role="status"><i></i><span id="status-text" data-i18n="ready">Ready</span></p>
 
       <div class="mouse">
-        <svg viewBox="0 0 200 276" id="mouse" role="radiogroup" aria-label="选择鼠标按键">
-          <g class="key side" data-button="x2" role="radio" tabindex="0" aria-label="前进侧键"><rect x="21" y="122" width="18" height="38" rx="6"/></g>
-          <g class="key side" data-button="x1" role="radio" tabindex="0" aria-label="后退侧键"><rect x="21" y="166" width="18" height="38" rx="6"/></g>
+        <svg viewBox="0 0 200 276" id="mouse" role="radiogroup" data-i18n-aria-label="mouseButtons">
+          <g class="key side" data-button="x2" role="radio" tabindex="0" data-i18n-aria-label="buttons.x2"><rect x="21" y="122" width="18" height="38" rx="6"/></g>
+          <g class="key side" data-button="x1" role="radio" tabindex="0" data-i18n-aria-label="buttons.x1"><rect x="21" y="166" width="18" height="38" rx="6"/></g>
           <rect class="shell" x="30" y="8" width="140" height="260" rx="70"/>
-          <g class="key" data-button="left" role="radio" tabindex="0" aria-label="左键"><path d="M97 14.1A64 64 0 0 0 36 78V108a4 4 0 0 0 4 4H93a4 4 0 0 0 4-4Z"/></g>
-          <g class="key" data-button="right" role="radio" tabindex="0" aria-label="右键"><path d="M103 14.1A64 64 0 0 1 164 78V108a4 4 0 0 1-4 4H107a4 4 0 0 1-4-4Z"/></g>
-          <g class="key wheel" data-button="middle" role="radio" tabindex="0" aria-label="中键"><rect x="88" y="42" width="24" height="46" rx="12"/></g>
+          <g class="key" data-button="left" role="radio" tabindex="0" data-i18n-aria-label="buttons.left"><path d="M97 14.1A64 64 0 0 0 36 78V108a4 4 0 0 0 4 4H93a4 4 0 0 0 4-4Z"/></g>
+          <g class="key" data-button="right" role="radio" tabindex="0" data-i18n-aria-label="buttons.right"><path d="M103 14.1A64 64 0 0 1 164 78V108a4 4 0 0 1-4 4H107a4 4 0 0 1-4-4Z"/></g>
+          <g class="key wheel" data-button="middle" role="radio" tabindex="0" data-i18n-aria-label="buttons.middle"><rect x="88" y="42" width="24" height="46" rx="12"/></g>
         </svg>
         <div class="palm">
           <strong id="cps">0</strong>
-          <span id="cps-label">次/秒</span>
+          <span id="cps-label" data-i18n="cps">clicks/s</span>
         </div>
       </div>
       <p class="button-name" id="button-name"></p>
 
       <dl class="stats">
-        <div><dt>已点击</dt><dd id="clicks">0</dd></div>
-        <div><dt>用时</dt><dd id="elapsed">00:00.0</dd></div>
+        <div><dt data-i18n="clicks">Clicks</dt><dd id="clicks">0</dd></div>
+        <div><dt data-i18n="elapsed">Elapsed</dt><dd id="elapsed">00:00.0</dd></div>
       </dl>
 
-      <button class="go" id="go"><span id="go-text">开始点击</span><kbd id="go-key"></kbd></button>
+      <button class="go" id="go"><span id="go-text" data-i18n="start">Start</span><kbd id="go-key"></kbd></button>
     </aside>
 
     <div class="pages">
-      <!-- 点击 -->
+      <!-- Click -->
       <section data-page="click" class="lockable">
         <div class="group">
-          <h2>动作</h2>
+          <h2 data-i18n="action">Action</h2>
           <div class="row">
-            <label>点击方式</label>
+            <label data-i18n="clickType">Click type</label>
             <div class="seg" data-bind="config.action">
-              <button data-v="single">单击</button><button data-v="double">双击</button><button data-v="triple">三击</button><button data-v="hold">长按</button>
+              <button data-v="single" data-i18n="single">Single</button><button data-v="double" data-i18n="double">Double</button><button data-v="triple" data-i18n="triple">Triple</button><button data-v="hold" data-i18n="hold">Hold</button>
             </div>
           </div>
           <div class="row" data-show="config.action=hold">
-            <label for="hold">按住时长</label>
-            <span class="num"><input id="hold" type="number" min="1" max="3600000" data-bind="config.holdMs"><em>毫秒</em></span>
+            <label for="hold" data-i18n="holdTime">Hold for</label>
+            <span class="num"><input id="hold" type="number" min="1" max="3600000" data-bind="config.holdMs"><em data-i18n="ms">ms</em></span>
           </div>
         </div>
 
         <div class="group">
-          <h2>间隔 <small id="rate"></small></h2>
+          <h2><span data-i18n="interval">Interval</span> <small id="rate"></small></h2>
           <div class="interval">
-            <span class="num"><input type="number" min="0" max="99" data-part="h" aria-label="小时"><em>时</em></span>
-            <span class="num"><input type="number" min="0" max="59" data-part="m" aria-label="分钟"><em>分</em></span>
-            <span class="num"><input type="number" min="0" max="59" data-part="s" aria-label="秒"><em>秒</em></span>
-            <span class="num"><input type="number" min="0" max="999" data-part="ms" aria-label="毫秒"><em>毫秒</em></span>
+            <span class="num"><input type="number" min="0" max="99" data-part="h" data-i18n-aria-label="hours"><em data-i18n="hUnit">h</em></span>
+            <span class="num"><input type="number" min="0" max="59" data-part="m" data-i18n-aria-label="minutes"><em data-i18n="mUnit">min</em></span>
+            <span class="num"><input type="number" min="0" max="59" data-part="s" data-i18n-aria-label="seconds"><em data-i18n="sUnit">s</em></span>
+            <span class="num"><input type="number" min="0" max="999" data-part="ms" data-i18n-aria-label="milliseconds"><em data-i18n="ms">ms</em></span>
           </div>
           <div class="chips" id="presets">
-            <button data-ms="10">10 毫秒</button><button data-ms="50">50 毫秒</button><button data-ms="100">100 毫秒</button><button data-ms="500">0.5 秒</button><button data-ms="1000">1 秒</button><button data-ms="60000">1 分钟</button>
+            <button data-ms="10"></button><button data-ms="50"></button><button data-ms="100"></button><button data-ms="500"></button><button data-ms="1000"></button><button data-ms="60000"></button>
           </div>
           <div class="row">
-            <label for="jitter">随机浮动<small>每次间隔在此范围内随机增减</small></label>
-            <span class="num"><b>±</b><input id="jitter" type="number" min="0" max="3600000" data-bind="config.jitterMs"><em>毫秒</em></span>
+            <label for="jitter"><span data-i18n="jitter">Random variation</span><small data-i18n="jitterHint">Each interval is lengthened or shortened by up to this much</small></label>
+            <span class="num"><b>±</b><input id="jitter" type="number" min="0" max="3600000" data-bind="config.jitterMs"><em data-i18n="ms">ms</em></span>
           </div>
         </div>
 
         <div class="group">
-          <h2>开始与停止</h2>
+          <h2 data-i18n="startStop">Start and stop</h2>
           <div class="row">
-            <label for="delay">启动延时<small>按下开始后先等待一段时间</small></label>
-            <span class="num"><input id="delay" type="number" min="0" max="3600000" data-bind="config.startDelayMs"><em>毫秒</em></span>
+            <label for="delay"><span data-i18n="delay">Start delay</span><small data-i18n="delayHint">Wait this long after you press Start</small></label>
+            <span class="num"><input id="delay" type="number" min="0" max="3600000" data-bind="config.startDelayMs"><em data-i18n="ms">ms</em></span>
           </div>
           <div class="row">
-            <label>自动停止</label>
+            <label data-i18n="autoStop">Stop automatically</label>
             <div class="seg" data-bind="config.stop">
-              <button data-v="never">不停止</button><button data-v="count">按次数</button><button data-v="time">按时长</button>
+              <button data-v="never" data-i18n="never">Never</button><button data-v="count" data-i18n="byCount">By count</button><button data-v="time" data-i18n="byTime">By time</button>
             </div>
           </div>
           <div class="row" data-show="config.stop=count">
@@ -100,94 +100,100 @@
             <span class="num"><input id="count" type="number" min="1" max="1000000000" data-bind="config.stopCount"><em id="count-unit"></em></span>
           </div>
           <div class="row" data-show="config.stop=time">
-            <label for="time">运行多久后停止</label>
-            <span class="num"><input id="time" type="number" min="1" max="8640000" data-bind="config.stopSeconds"><em>秒</em></span>
+            <label for="time" data-i18n="stopAfterTime">Stop after</label>
+            <span class="num"><input id="time" type="number" min="1" max="8640000" data-bind="config.stopSeconds"><em data-i18n="sUnit">s</em></span>
           </div>
         </div>
       </section>
 
-      <!-- 位置 -->
+      <!-- Position -->
       <section data-page="position" class="lockable">
         <div class="group">
-          <h2>点击位置</h2>
+          <h2 data-i18n="where">Where to click</h2>
           <div class="row">
-            <label>位置来源</label>
+            <label data-i18n="source">Location</label>
             <div class="seg" data-bind="config.position">
-              <button data-v="cursor">跟随光标</button><button data-v="points">固定点位</button>
+              <button data-v="cursor" data-i18n="followCursor">Follow cursor</button><button data-v="points" data-i18n="fixedPoints">Fixed points</button>
             </div>
           </div>
           <div class="row">
-            <label for="target">仅在此程序位于前台时点击<small>切到其他窗口会自动暂停</small></label>
+            <label for="target"><span data-i18n="target">Only click while this app is in front</span><small data-i18n="targetHint">Pauses when you switch to another window</small></label>
             <select id="target"></select>
           </div>
         </div>
 
         <div class="group" data-show="config.position=points">
-          <h2>点位 <small id="point-count"></small></h2>
+          <h2><span data-i18n="points">Points</span> <small id="point-count"></small></h2>
           <div class="toolbar">
-            <button class="btn" id="pick">屏幕取点</button>
-            <button class="btn" id="record">录制点击</button>
-            <button class="btn quiet" id="clear-points">清空</button>
+            <button class="btn" id="pick" data-i18n="pick">Pick on screen</button>
+            <button class="btn" id="record" data-i18n="record">Record clicks</button>
+            <button class="btn quiet" id="clear-points" data-i18n="clear">Clear</button>
           </div>
           <div class="points" id="points"></div>
           <div class="row">
-            <label for="offset">随机偏移<small>落点在此半径内随机分布</small></label>
-            <span class="num"><input id="offset" type="number" min="0" max="1000" data-bind="config.offsetPx"><em>像素</em></span>
+            <label for="offset"><span data-i18n="offset">Random offset</span><small data-i18n="offsetHint">Clicks land anywhere within this radius</small></label>
+            <span class="num"><input id="offset" type="number" min="0" max="1000" data-bind="config.offsetPx"><em data-i18n="px">px</em></span>
           </div>
           <div class="row">
-            <label for="restore">点击后光标回到原位</label>
+            <label for="restore" data-i18n="restore">Return cursor after each click</label>
             <input id="restore" type="checkbox" class="switch" data-bind="config.restoreCursor">
           </div>
         </div>
       </section>
 
-      <!-- 方案 -->
+      <!-- Profiles -->
       <section data-page="profiles" class="lockable">
         <div class="group">
-          <h2>保存当前配置</h2>
+          <h2 data-i18n="saveCurrent">Save current setup</h2>
           <form class="toolbar" id="profile-form">
-            <input type="text" id="profile-name" maxlength="40" placeholder="方案名称，同名会覆盖" aria-label="方案名称">
-            <button class="btn primary">保存方案</button>
+            <input type="text" id="profile-name" maxlength="40" data-i18n-placeholder="profilePlaceholder" data-i18n-aria-label="profileName">
+            <button class="btn primary" data-i18n="saveProfile">Save profile</button>
           </form>
         </div>
         <div class="group">
-          <h2>已保存的方案</h2>
+          <h2 data-i18n="savedProfiles">Saved profiles</h2>
           <div id="profiles"></div>
         </div>
       </section>
 
-      <!-- 设置 -->
+      <!-- Settings -->
       <section data-page="settings">
         <div class="group">
-          <h2>全局热键 <small>点击后按下新按键，Esc 取消，Backspace 清除</small></h2>
-          <div class="row"><label>开始 / 停止</label><button class="hotkey" data-hotkey="hotkeyToggle"></button></div>
+          <h2><span data-i18n="hotkeys">Global hotkeys</span> <small data-i18n="hotkeysHint">Click one, then press the new key. Esc cancels, Backspace clears.</small></h2>
+          <div class="row"><label data-i18n="hotkeyToggle">Start / stop</label><button class="hotkey" data-hotkey="hotkeyToggle"></button></div>
           <div class="row">
-            <label>触发方式</label>
+            <label data-i18n="trigger">Trigger</label>
             <div class="seg" data-bind="settings.trigger">
-              <button data-v="toggle">按一下切换</button><button data-v="hold">按住时点击</button>
+              <button data-v="toggle" data-i18n="triggerToggle">Press to toggle</button><button data-v="hold" data-i18n="triggerHold">Click while held</button>
             </div>
           </div>
-          <div class="row"><label>添加光标处为点位</label><button class="hotkey" data-hotkey="hotkeyPoint"></button></div>
-          <div class="row"><label>开始 / 停止录制</label><button class="hotkey" data-hotkey="hotkeyRecord"></button></div>
+          <div class="row"><label data-i18n="hotkeyPoint">Add point at cursor</label><button class="hotkey" data-hotkey="hotkeyPoint"></button></div>
+          <div class="row"><label data-i18n="hotkeyRecord">Start / stop recording</label><button class="hotkey" data-hotkey="hotkeyRecord"></button></div>
         </div>
         <div class="group">
-          <h2>行为</h2>
-          <div class="row"><label for="failsafe">左上角急停<small>光标移到主屏幕左上角时立即停止</small></label><input id="failsafe" type="checkbox" class="switch" data-bind="settings.failsafe"></div>
-          <div class="row"><label for="sound">启停提示音</label><input id="sound" type="checkbox" class="switch" data-bind="settings.sound"></div>
-          <div class="row"><label for="top">窗口置顶</label><input id="top" type="checkbox" class="switch" data-bind="settings.alwaysOnTop"></div>
-          <div class="row"><label for="tray">关闭窗口时保留在托盘</label><input id="tray" type="checkbox" class="switch" data-bind="settings.closeToTray"></div>
+          <h2 data-i18n="behavior">Behavior</h2>
+          <div class="row"><label for="failsafe"><span data-i18n="failsafe">Emergency stop corner</span><small data-i18n="failsafeHint">Move the cursor to the top-left corner of the main screen to stop at once</small></label><input id="failsafe" type="checkbox" class="switch" data-bind="settings.failsafe"></div>
+          <div class="row"><label for="sound" data-i18n="sound">Start and stop sounds</label><input id="sound" type="checkbox" class="switch" data-bind="settings.sound"></div>
+          <div class="row"><label for="top" data-i18n="onTop">Keep window on top</label><input id="top" type="checkbox" class="switch" data-bind="settings.alwaysOnTop"></div>
+          <div class="row"><label for="tray" data-i18n="tray">Keep running in tray when closed</label><input id="tray" type="checkbox" class="switch" data-bind="settings.closeToTray"></div>
           <div class="row">
-            <label>外观</label>
+            <label data-i18n="language">Language</label>
+            <div class="seg" data-bind="settings.language">
+              <button data-v="en" lang="en">English</button><button data-v="zh" lang="zh-CN">简体中文</button>
+            </div>
+          </div>
+          <div class="row">
+            <label data-i18n="appearance">Appearance</label>
             <div class="seg" data-bind="settings.theme">
-              <button data-v="system">跟随系统</button><button data-v="light">浅色</button><button data-v="dark">深色</button>
+              <button data-v="system" data-i18n="system">System</button><button data-v="light" data-i18n="light">Light</button><button data-v="dark" data-i18n="dark">Dark</button>
             </div>
           </div>
         </div>
         <div class="group">
-          <h2>权限</h2>
+          <h2 data-i18n="permissions">Permissions</h2>
           <div class="row">
             <label id="admin-label"></label>
-            <button class="btn" id="admin">以管理员身份重启</button>
+            <button class="btn" id="admin" data-i18n="restartAdmin">Restart as administrator</button>
           </div>
         </div>
       </section>
